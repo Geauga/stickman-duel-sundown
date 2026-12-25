@@ -1,40 +1,46 @@
 <!-- index.html
-Original offline stick figure duel with shared keyboard controls and solo play. -->
+Add punches, kicks and four new maps. Original offline stick figure duel with shared keyboard controls and solo play. -->
 <!doctype html><html lang="en"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Stickman Duel • Sundown</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#100f20;color:#fff6e1;font: bold 15px Arial;display:grid;place-items:center;min-height:100vh}
 main{width:min(1100px,95vw,142vh);padding:16px 0}header,footer,nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 h1{font:italic 1000 clamp(22px,4vw,46px) Arial;letter-spacing:-.06em;margin:0}em{color:#ffac59}
-button,kbd{color:inherit;background:#292641;border:1px solid #484264;border-radius:6px;padding:10px 14px;font:inherit;cursor:pointer}
+select,button,kbd{color:inherit;background:#292641;border:1px solid #484264;border-radius:6px;padding:10px 14px;font:inherit;cursor:pointer}
 button:hover,button.active{background:#ffbd67;color:#20172f}canvas{width:100%;display:block;border-radius:14px;margin:16px 0}kbd{padding:4px 7px;cursor:auto}footer{font-size:clamp(11px,1.3vw,15px);line-height:2;color:#c8bfdd}b{color:#64f6ef}strong{color:#ff8494}
 </style>
-<main><header><h1>STICKMAN <em>DUEL</em></h1><nav><button id=solo>Solo</button><button id=pair>2 Players</button><button id=arena>Change arena</button><button id=pause>Pause</button></nav></header>
+<main><header><h1>STICKMAN <em>DUEL</em></h1><nav><button id=solo>Solo</button><button id=pair>2 Players</button><select id=arena aria-label="Choose arena"></select><button id=pause>Pause</button></nav></header>
 <canvas width=1200 height=640 aria-label="Duel arena"></canvas>
-<footer><span><b>P1</b>　<kbd>← ↑ ↓ →</kbd> Move　<kbd>L</kbd> Fire</span><span><strong>P2</strong>　<kbd>W A S D</kbd> Move　<kbd>F</kbd> Fire</span><span><kbd>P</kbd> Pause　<kbd>R</kbd> Restart</span></footer></main>
+<footer><span><b>P1</b>　<kbd>← ↑ ↓ →</kbd> Move　<kbd>L</kbd> Fire　<kbd>K</kbd> Punch　<kbd>J</kbd> Kick</span><span><strong>P2</strong>　<kbd>W A S D</kbd> Move　<kbd>F</kbd> Fire　<kbd>G</kbd> Punch　<kbd>H</kbd> Kick</span><span><kbd>P</kbd> Pause　<kbd>R</kbd> Restart</span></footer></main>
 <script>
 const $=id=>document.getElementById(id),screenGame=document.querySelector('canvas'),g=screenGame.getContext('2d')
 const maps=[
  ['SUNSET RIDGE','#553784','#fe7970','#ffd778',[[90,420,260],[475,330,250],[850,420,260]]],
  ['LUNAR PORT','#121b51','#526bc0','#76dfed',[[0,370,270],[420,445,360],[930,370,270],[480,265,240]]],
- ['JADE PASS','#12455c','#3da99c','#ffe49a',[[175,440,250],[495,365,210],[775,440,250],[80,285,210],[910,285,210]]]]
+ ['JADE PASS','#12455c','#3da99c','#ffe49a',[[175,440,250],[495,365,210],[775,440,250],[80,285,210],[910,285,210]]],
+ ['FROST SPIRE','#162a62','#65bfe8','#daffff',[[60,448,180],[295,340,175],[510,228,180],[730,340,175],[960,448,180]]],
+ ['EMBER PIT','#420f39','#df4036','#ffcd56',[[0,310,360],[420,465,360],[840,310,360]]],
+ ['NEON GRID','#271255','#903bb5','#62fff5',[[50,425,130],[230,300,130],[410,425,130],[550,300,100],[660,425,130],[840,300,130],[1020,425,130]]],
+ ['ECLIPSE','#060922','#343771','#e0beff',[[180,385,840],[0,240,185],[1015,240,185]]]]
+maps.forEach(([title],i)=>$('arena').add(new Option(title,i)))
 const colors=['#64fff1','#ff7288'],keys=new Set(),guns=['Blaster','Scatter','Rail']
 let map=0,solo=true,state,players,shots,sparks,score,t,delay,message,plats,drop
 function reset(){score=[0,0];round();state='ready';$('solo').classList.toggle('active',solo);$('pair').classList.toggle('active',!solo);$('pause').textContent='Pause'}
 function round(){
  plats=[[0,555,1200],...maps[map][4]]
- players=[0,1].map(i=>({i,x:i?1010:190,y:555,v:0,w:0,hp:100,cd:0,land:true,jumps:2,gun:0,ammo:0,duck:false}))
+ players=[0,1].map(i=>({i,x:i?1010:190,y:555,v:0,w:0,hp:100,cd:0,land:true,jumps:2,gun:0,ammo:0,duck:false,swing:0,heavy:false,facing:1}))
  t=0;shots=[];sparks=[];drop=null;state='fight'
 }
 function toggle(){if(state==='fight')state='paused';else if(state==='paused')state='fight';else if(state==='ready')state='fight';$('pause').textContent=state==='paused'?'Resume':'Pause'}
 $('solo').onclick=()=>{solo=true;reset();toggle()}
 $('pair').onclick=()=>{solo=false;reset();toggle()}
-$('arena').onclick=()=>{map=(map+1)%maps.length;reset()}
+$('arena').onchange=()=>{map=Number($('arena').value);reset();$('arena').blur()}
 $('pause').onclick=toggle
 function jump(p){if(p.jumps){p.w=-13;p.jumps--;p.land=false}}
 onkeydown=e=>{
+ if(e.target===$('arena'))return
  const k=e.code
- if(!['ArrowUp','ArrowDown','ArrowRight','ArrowLeft','KeyL','KeyF','KeyW','KeyA','KeyS','KeyD','KeyP','KeyR','Space'].includes(k))return
+ if(!['ArrowUp','ArrowDown','ArrowRight','ArrowLeft','KeyL','KeyF','KeyJ','KeyK','KeyG','KeyH','KeyW','KeyA','KeyS','KeyD','KeyP','KeyR','Space'].includes(k))return
  e.preventDefault();if(e.repeat)return
  if(k==='KeyR'){reset();return}
  if(k==='KeyP'){toggle();return}
@@ -64,12 +70,27 @@ function tick(){
  for(const [x,y,width] of plats)if(p.x>=x&&p.x<=x+width&&p.y<=y&&p.y+p.w>=y&&(y===555||!p.duck)){p.y=y;p.w=0;p.land=true;p.jumps=2}
  p.y+=p.w
  if(drop&&Math.hypot(drop.x-p.x,drop.y-center(p))<47){p.gun=drop.gun;p.ammo=5;drop=null}
- if(--p.cd<=0&&fire){
+ p.cd--;if(p.swing)p.swing--
+ const kick=ai?Math.abs(dx)<100&&t%120<60:keys.has(p.i?'KeyH':'KeyJ')
+ const punch=ai?Math.abs(dx)<72:keys.has(p.i?'KeyG':'KeyK')
+ if(p.cd<=0&&(kick||punch)){
+ p.heavy=kick;p.swing=kick?17:10;p.cd=kick?32:15;p.facing=d
+ }else if(p.cd<=0&&fire){
  const a=Math.atan2(center(q)-center(p),dx)+(ai?.105*Math.sin(t):0),speed=[15,13,28][p.gun]
  for(const offset of p.gun===1?[-.15,-.075,0,.075,.15]:[0])shots.push({x:p.x,y:center(p),v:speed*Math.cos(a+offset),w:speed*Math.sin(a+offset),i:p.i,damage:[12,7,32][p.gun],life:p.gun===1?34:110})
  p.cd=[16,36,41][p.gun]+(ai?9:0);p.v-=d*3
  if(p.gun&&!--p.ammo)p.gun=0
  }
+ }
+ // Resolve both fighters after movement so simultaneous hits can trade.
+ for(const p of players){
+ const q=players[1-p.i],reach=p.heavy?110:74
+ if(p.swing!==(p.heavy?11:8))continue
+ const gap=(q.x-p.x)*p.facing
+ if(gap< -10||gap>reach||Math.abs(center(p)-center(q))>48)continue
+ q.hp=Math.max(0,q.hp-(p.heavy?36:21));q.v=p.facing*(p.heavy?22:7)
+ if(p.heavy){q.w=-7;q.land=false}
+ burst(q.x,center(q),colors[p.i])
  }
  shots=shots.filter(s=>{
  const p=players[1-s.i]
@@ -101,6 +122,12 @@ function landscape(){
  for(let i=0;i<95;i++)circle(i*179%1200,i*i*17%290,1+i%2,'#ffffff66')
  circle(600,238,141,'#fff1aa19');circle(600,238,113,'#fff1aa29');circle(600,238,91,c)
  for(let i=0;i<8;i++)box(500,243+i*11,200,2+i*.8,b)
+ if(map===6)circle(600,238,84,'#101026')
+ if(map===5)for(let i=0;i<15;i++){box(0,110+i*25,1200,1,'#ffffff40');box(i*85,90,1,400,'#ffffff40')}
+ if(map===4)for(let i=0;i<9;i++)line(45+i*140,510,45+i*140,100+i*53%240,'#ffba5855',12)
+ if(map===3)for(let i=0;i<12;i++){
+ const x=i*115;g.fillStyle='#d8ffff88';g.beginPath();g.moveTo(x-120,440);g.lineTo(x,160+i*71%140);g.lineTo(x+75,440);g.fill()
+ }
  for(let n=0;n<3;n++){
  g.beginPath();g.moveTo(0,555)
  for(let x=0;x<=1210;x+=22)g.lineTo(x,340+n*66+55*Math.sin(x/90+n*4)+23*Math.cos(x/34+n)+12*Math.sin(x))
@@ -123,11 +150,19 @@ function draw(){
  line(x,h+10,x,h-8,col,width)
  }
  circle(x,h-19,17,c);circle(x,h-19,13,ink);line(x+dir*4,h-20,x+dir*11,h-20,c,4)
+ if(p.swing){
+ const extension=Math.sin(Math.PI*(1-p.swing/(p.heavy?18:11)))**.5
+ const end=x+p.facing*(20+extension*(p.heavy?82:47)),base=h+(p.heavy?13:-6)
+ const tip=h+Math.max(-22,Math.min(22,center(players[1-i])-h))
+ line(x,base,end,tip,c,15);line(x,base,end,tip,ink,9);circle(end,tip,9,c)
+ line(end-p.facing*28,tip-13,end,tip-10,'#fff5c8',3)
+ }else{
  line(x,h-4,x+dir*20,h+4,ink,10)
  g.save();g.translate(x,h);g.rotate(Math.atan2(center(players[1-i])-h,players[1-i].x-x));box(11,-6,30+8*p.gun,13,ink);box(15,-4,23+8*p.gun,4,c);g.restore()
+ }
  const left=i?805:35
  box(left,58,360,12,'#16142d');box(left,58,p.hp*3.6,12,c)
- label(nameOf(i),left+30,44,24,c);label(guns[p.gun]+(p.ammo?' × '+p.ammo:''),left+207,43,18);label(score[i],left+335,45,34,c)
+ label(nameOf(i),left+30,44,24,c);label(p.swing?(p.heavy?'KICK':'PUNCH'):guns[p.gun]+(p.ammo?' × '+p.ammo:''),left+207,43,18);label(score[i],left+335,45,34,c)
  }
  label(maps[map][0],600,39,22);label('FIRST TO 5',600,65,15)
  for(const s of shots)line(s.x,s.y,s.x-s.v,s.y-s.w,colors[s.i],6)
@@ -143,5 +178,6 @@ let prev=performance.now(),acc=0
 function frame(now){acc+=Math.min(100,now-prev);prev=now;while(acc>=1000/60){tick();acc-=1000/60}draw();requestAnimationFrame(frame)}
 reset();requestAnimationFrame(frame)
 // Purpose: original local duel. Upstream: none. Runtime: modern desktop browser.
-// Generated 2026-12-25 15:08 America/New_York.
+// Upstream: 762187a, original browser duel. Updated 2026-12-25 15:18 America/New_York.
+// Changed lines: 2, 9, 12, 14, 20, 21, 22, 23, 24, 25, 31, 37, 41, 43, 73, 74, 75, 76, 77, 78, 85, 87, 88, 89, 90, 91, 92, 93, 125, 126, 127, 128, 129, 153, 154, 155, 156, 157, 158, 159, 165, 181, 182 (controls, maps, combat, scenery and animation).
 </script></html>

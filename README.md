@@ -9,3 +9,9 @@ Open index.html in a desktop browser. No installation or internet connection is 
 - P pauses, R resets, and Space starts a rematch. Changing the arena or mode resets the score.
 
 All graphics are drawn in Canvas. The game uses a fixed 60 Hz simulation and has no external dependencies.
+
+## Close combat and arenas
+
+P1 punches with K and kicks with J. P2 punches with G and kicks with H. Hold to repeat. Punches deal 21 damage with a short recovery. Kicks reach farther, deal 36 damage and launch the opponent, but take longer to land and recover. Attacks share a cooldown with gunfire. The CPU can fight up close too.
+
+Choose Sunset Ridge, Lunar Port, Jade Pass, Frost Spire, Ember Pit, Neon Grid or Eclipse from the arena menu. Changing arenas starts a fresh match.
