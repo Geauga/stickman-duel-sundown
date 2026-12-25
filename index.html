@@ -1,5 +1,5 @@
 <!-- index.html
-Add punches, kicks and four new maps. Original offline stick figure duel with shared keyboard controls and solo play. -->
+Add room-code online multiplayer. Add punches, kicks and four new maps. Original offline stick figure duel with shared keyboard controls and solo play. -->
 <!doctype html><html lang="en"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Stickman Duel • Sundown</title>
 <style>
@@ -8,8 +8,18 @@ main{width:min(1100px,95vw,142vh);padding:16px 0}header,footer,nav{display:flex;
 h1{font:italic 1000 clamp(22px,4vw,46px) Arial;letter-spacing:-.06em;margin:0}em{color:#ffac59}
 select,button,kbd{color:inherit;background:#292641;border:1px solid #484264;border-radius:6px;padding:10px 14px;font:inherit;cursor:pointer}
 button:hover,button.active{background:#ffbd67;color:#20172f}canvas{width:100%;display:block;border-radius:14px;margin:16px 0}kbd{padding:4px 7px;cursor:auto}footer{font-size:clamp(11px,1.3vw,15px);line-height:2;color:#c8bfdd}b{color:#64f6ef}strong{color:#ff8494}
+
+#lobby{margin-top:12px;background:#1e1c35;padding:12px;border-radius:10px}
+#lobby div{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#code{width:145px;background:#100f20;color:white;border:1px solid #675f82;border-radius:6px;text-transform:uppercase;padding:10px;font:bold 16px monospace;letter-spacing:2px}
+#info{color:#ffe2b9;font-size:14px;line-height:1.5}#room{letter-spacing:2px;color:#64fff1}
+button:disabled,select:disabled{opacity:.45;cursor:default}
 </style>
-<main><header><h1>STICKMAN <em>DUEL</em></h1><nav><button id=solo>Solo</button><button id=pair>2 Players</button><select id=arena aria-label="Choose arena"></select><button id=pause>Pause</button></nav></header>
+<main><header><h1>STICKMAN <em>DUEL</em></h1><nav><button id=solo>Solo</button><button id=pair>2 Players</button><button id=online>Online</button><select id=arena aria-label="Choose arena"></select><button id=pause>Pause</button></nav></header>
+<section id=lobby hidden><div>
+<button id=create>Create room</button><input id=code placeholder="Room code" maxlength=8 aria-label="Room code" autocomplete=off spellcheck=false>
+<button id=join>Join</button><output id=room></output><button id=copy hidden>Copy code</button>
+<button id=leave hidden>Leave</button><span role=status id=info></span></div></section>
 <canvas width=1200 height=640 aria-label="Duel arena"></canvas>
 <footer><span><b>P1</b>　<kbd>← ↑ ↓ →</kbd> Move　<kbd>L</kbd> Fire　<kbd>K</kbd> Punch　<kbd>J</kbd> Kick</span><span><strong>P2</strong>　<kbd>W A S D</kbd> Move　<kbd>F</kbd> Fire　<kbd>G</kbd> Punch　<kbd>H</kbd> Kick</span><span><kbd>P</kbd> Pause　<kbd>R</kbd> Restart</span></footer></main>
 <script>
@@ -25,23 +35,29 @@ const maps=[
 maps.forEach(([title],i)=>$('arena').add(new Option(title,i)))
 const colors=['#64fff1','#ff7288'],keys=new Set(),guns=['Blaster','Scatter','Rail']
 let map=0,solo=true,state,players,shots,sparks,score,t,delay,message,plats,drop
-function reset(){score=[0,0];round();state='ready';$('solo').classList.toggle('active',solo);$('pair').classList.toggle('active',!solo);$('pause').textContent='Pause'}
+function reset(){score=[0,0];round();state='ready';$('solo').classList.toggle('active',solo);$('pair').classList.toggle('active',!solo&&!net);$('pause').textContent='Pause'}
 function round(){
  plats=[[0,555,1200],...maps[map][4]]
  players=[0,1].map(i=>({i,x:i?1010:190,y:555,v:0,w:0,hp:100,cd:0,land:true,jumps:2,gun:0,ammo:0,duck:false,swing:0,heavy:false,facing:1}))
  t=0;shots=[];sparks=[];drop=null;state='fight'
 }
-function toggle(){if(state==='fight')state='paused';else if(state==='paused')state='fight';else if(state==='ready')state='fight';$('pause').textContent=state==='paused'?'Resume':'Pause'}
-$('solo').onclick=()=>{solo=true;reset();toggle()}
-$('pair').onclick=()=>{solo=false;reset();toggle()}
+function toggle(){if(net&&(!net.host||!net.live))return;if(state==='fight')state='paused';else if(state==='paused')state='fight';else if(state==='ready')state='fight';$('pause').textContent=state==='paused'?'Resume':'Pause'}
+$('solo').onclick=()=>{exitRoom();solo=true;reset();toggle()}
+$('pair').onclick=()=>{exitRoom();solo=false;reset();toggle()}
 $('arena').onchange=()=>{map=Number($('arena').value);reset();$('arena').blur()}
 $('pause').onclick=toggle
 function jump(p){if(p.jumps){p.w=-13;p.jumps--;p.land=false}}
 onkeydown=e=>{
+ if(e.target===$('code')){if(e.code==='Enter')$('join').click();return}
  if(e.target===$('arena'))return
  const k=e.code
  if(!['ArrowUp','ArrowDown','ArrowRight','ArrowLeft','KeyL','KeyF','KeyJ','KeyK','KeyG','KeyH','KeyW','KeyA','KeyS','KeyD','KeyP','KeyR','Space'].includes(k))return
  e.preventDefault();if(e.repeat)return
+ if(net){
+ if(!net.live)return
+ if(!net.host){if(guestKeys.includes(k)){keys.add(k);sendKeys()}return}
+ if(guestKeys.includes(k))return
+ }
  if(k==='KeyR'){reset();return}
  if(k==='KeyP'){toggle();return}
  if(state==='over')reset()
@@ -49,12 +65,16 @@ onkeydown=e=>{
  keys.add(k)
  if(state==='fight'){if(k==='ArrowUp')jump(players[0]);if(k==='KeyW'&&!solo)jump(players[1])}
 }
-onkeyup=e=>keys.delete(e.code)
-onblur=()=>{keys.clear();if(state==='fight')toggle()}
-screenGame.onclick=()=>{if(state==='over')reset();toggle()}
+onkeyup=e=>{
+ if(net?.host&&guestKeys.includes(e.code))return
+ keys.delete(e.code);if(net?.live&&!net.host)sendKeys()
+}
+onblur=()=>{keys.clear();if(net&&!net.host){sendKeys();return}if(state==='fight')toggle()}
+screenGame.onclick=()=>{if(net&&(!net.live||!net.host))return;if(state==='over')reset();toggle()}
 function burst(x,y,c){for(let n=0;n<14;n++)sparks.push({x,y,c,v:Math.random()*12-6,w:Math.random()*11-7,l:22})}
 const center=p=>p.y-(p.duck?19:42)
 function tick(){
+ if(net&&(!net.host||!net.live))return
  if(state==='break'){if(--delay<=0)round();return}
  if(state!=='fight')return
  t++
@@ -170,14 +190,126 @@ function draw(){
  label('Double jump with ↑ or W     •     Hold ↓ or S to drop     •     Auto-aim     •     Collect + for weapons',600,607,19)
  if(state!=='fight'){
  box(350,362,500,125,'#141229ee')
- label(state==='ready'?'SUNDOWN':state==='paused'?'PAUSED':message,600,418,38)
- label(state==='ready'?'Press SPACE to play  /  '+(solo?'Solo':'2 Players'):state==='paused'?'P to resume':state==='over'?'SPACE for a rematch':'Next round…',600,457,21,'#ffbd67')
+ label(net&&!net.live?'ONLINE':state==='ready'?'SUNDOWN':state==='paused'?'PAUSED':message,600,418,38)
+ label(net&&!net.live?'Use the room panel above':net&&!net.host&&state!=='break'?'Waiting for host':state==='ready'?'Press SPACE to play  /  '+(solo?'Solo':'2 Players'):state==='paused'?'P to resume':state==='over'?'SPACE for a rematch':'Next round…',600,457,21,'#ffbd67')
  }
 }
+// The host simulates both fighters. The guest can only send P2 button bits.
+const guestKeys=['KeyA','KeyD','KeyW','KeyS','KeyF','KeyG','KeyH']
+const alphabet='ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+const makeCode=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),v=>alphabet[v%32]).join('')
+let net=null,library
+function info(text){$('info').textContent=text}
+function exitRoom(reason=''){
+ const n=net;net=null
+ if(n){clearTimeout(n.timer);clearInterval(n.pulse);n.peer?.destroy()}
+ keys.clear()
+ $('lobby').hidden=!reason
+ $('online').classList.toggle('active',!!reason)
+ for(const id of ['create','join','code'])$(id).hidden=false
+ $('room').textContent='';$('leave').hidden=$('copy').hidden=true
+ $('arena').disabled=$('pause').disabled=false
+ info(reason)
+ if(n||reason){solo=false;reset();$('pair').classList.remove('active')}
+}
+$('online').onclick=()=>{if(!net)exitRoom('Create a room or enter a friend’s code. Share only with friends. Direct connections can reveal your IP address.')}
+$('leave').onclick=()=>exitRoom('You left the room.')
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(net.code);$('copy').textContent='Copied';setTimeout(()=>$('copy').textContent='Copy code',1500)}catch{info('Select and copy the room code manually.')}}
+function loadPeer(){
+ if(window.Peer)return Promise.resolve()
+ if(!library)library=new Promise((ok,fail)=>{
+ const script=document.createElement('script')
+ script.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js'
+ script.crossOrigin='anonymous';script.integrity='sha256-dgTYwxvsTxNLDRXC2AsdCV6hivAFNU9DnxQpH817QWg='
+ script.onload=ok;script.onerror=()=>{library=null;fail()}
+ document.head.append(script)
+ })
+ return library
+}
+function sendKeys(){
+ if(net?.live&&!net.host)net.link.send(guestKeys.reduce((mask,k,i)=>mask|(keys.has(k)?1<<i:0),0))
+}
+function receive(n,data){
+ if(n!==net||!n.live)return
+ if(n.host){
+ if(!Number.isInteger(data)||data<0||data>127)return
+ guestKeys.forEach((k,i)=>{
+ if(data&(1<<i)){
+ if(k==='KeyW'&&!keys.has(k)&&state==='fight')jump(players[1])
+ keys.add(k)
+ }else keys.delete(k)
+ })
+ }else{
+ if(!Array.isArray(data)||data.length!==10||!Number.isInteger(data[0])||!maps[data[0]]||
+ !Array.isArray(data[2])||data[2].length!==2||!data[2].every(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y))||
+ ![3,4,5,9].every(i=>Array.isArray(data[i])))return
+ ;[map,state,players,shots,sparks,score,t,message,drop,plats]=data
+ $('arena').value=map
+ }
+ n.last=Date.now()
+}
+function attach(n,link){
+ if(net!==n||n.link){link.on('open',()=>link.close());return}
+ n.link=link
+ link.on('open',()=>{
+ if(n!==net)return link.close()
+ clearTimeout(n.timer);n.live=true;n.last=Date.now()
+ if(n.host){reset();toggle()}
+ info(n.host?'You are P1 • Arrows + L / K / J • You control the arena and pause':'You are P2 • WASD + F / G / H • Host controls the arena and pause')
+ n.pulse=setInterval(()=>{
+ if(n!==net)return
+ if(Date.now()-n.last>15000)return exitRoom('Connection lost. Create a new room to reconnect.')
+ if(!n.host)return sendKeys()
+ if(link.open&&link.dataChannel.bufferedAmount<32768)
+ link.send([map,state,players,shots,sparks.slice(-32),score,t,message,drop,plats])
+ },n.host?33:250)
+ })
+ link.on('data',d=>receive(n,d))
+ link.on('close',()=>{if(n===net)exitRoom('Friend disconnected. Create a new room to play again.')})
+ link.on('error',()=>{if(n===net)exitRoom('Connection failed. Try another room or network.')})
+}
+async function startRoom(host){
+ if(net)return
+ const code=host?makeCode():$('code').value.trim().toUpperCase()
+ if(code.length!==8||[...code].some(c=>!alphabet.includes(c)))return info('Enter the eight characters shown by your friend.')
+ const n=net={host,code,live:false}
+ solo=false;keys.clear();reset();$('code').blur()
+ for(const id of ['create','join','code'])$(id).hidden=true
+ $('leave').hidden=false;$('pause').disabled=$('arena').disabled=!host
+ info('Connecting…')
+ const fail=text=>{if(n===net)exitRoom(text)}
+ n.timer=setTimeout(()=>fail('Could not connect. Check the code or try a different network.'),25000)
+ try{
+ await loadPeer()
+ if(n!==net)return
+ const id='sundown-v1-'+code
+ const peer=n.peer=new Peer(host?id:'sundown-guest-'+makeCode()+makeCode(),{debug:1})
+ peer.on('error',e=>{if(!n.live)fail(e.type==='peer-unavailable'?'Room not found. Check the code.':'Room connection failed. Please retry.')})
+ peer.on('disconnected',()=>{if(!n.live)fail('Room service disconnected. Please retry.')})
+ peer.on('connection',link=>{
+ if(!host||link.metadata?.version!==1||n.link){link.on('open',()=>link.close());return}
+ n.timer=setTimeout(()=>fail('Direct connection failed. Try another network.'),25000)
+ attach(n,link)
+ })
+ peer.on('open',()=>{
+ if(n!==net)return
+ if(host){
+ clearTimeout(n.timer);$('room').textContent=code;$('copy').hidden=false
+ info('Waiting for P2. Send this code to your friend and keep this tab open.')
+ }else{
+ info('Joining '+code+'…')
+ attach(n,peer.connect(id,{reliable:true,serialization:'json',metadata:{version:1}}))
+ }
+ })
+ }catch{fail('Online service unavailable. Check your internet connection and retry.')}
+}
+$('create').onclick=()=>startRoom(true)
+$('join').onclick=()=>startRoom(false)
 let prev=performance.now(),acc=0
 function frame(now){acc+=Math.min(100,now-prev);prev=now;while(acc>=1000/60){tick();acc-=1000/60}draw();requestAnimationFrame(frame)}
 reset();requestAnimationFrame(frame)
 // Purpose: original local duel. Upstream: none. Runtime: modern desktop browser.
 // Upstream: 762187a, original browser duel. Updated 2026-12-25 15:18 America/New_York.
 // Changed lines: 2, 9, 12, 14, 20, 21, 22, 23, 24, 25, 31, 37, 41, 43, 73, 74, 75, 76, 77, 78, 85, 87, 88, 89, 90, 91, 92, 93, 125, 126, 127, 128, 129, 153, 154, 155, 156, 157, 158, 159, 165, 181, 182 (controls, maps, combat, scenery and animation).
+// 2026-12-25 15:23 America/New_York. Upstream 1c62ff0 local duel, desktop browser. Added room UI, network and input guards on lines 2, 12, 13, 14, 15, 16, 18, 19, 20, 21, 22, 38, 44, 45, 46, 51, 56, 57, 58, 59, 68, 69, 70, 72, 73, 77, 193, 194, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 215, 216, 217, 218, 219, 220, 221, 222, 223, 224, 225, 227, 229, 230, 232, 233, 234, 235, 236, 237, 238, 240, 243, 244, 245, 246, 247, 249, 251, 252, 253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 267, 268, 269, 271, 272, 273, 274, 275, 276, 277, 278, 279, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 294, 295, 296, 297, 298, 300, 301, 304, 306, 307.
 </script></html>
